@@ -1,0 +1,82 @@
+import { CAST_SIGILS, FIGHT_SIGILS } from '@core/content/sigils';
+import type { Fight } from '@core/fishing/fight';
+import { DEFAULT_RECOGNIZER_CONFIG, SigilRecognizer, type RecognitionResult, type RecognizerConfig } from '@core/gesture/recognizer';
+import type { Point } from '@core/gesture/types';
+import { AttemptLog, LocalStorageStorage, type AttemptRecord } from '@core/log/attemptLog';
+
+type Listener<T> = (v: T) => void;
+
+class Signal<T> {
+  private readonly ls = new Set<Listener<T>>();
+  on(fn: Listener<T>): () => void { this.ls.add(fn); return () => this.ls.delete(fn); }
+  emit(v: T): void { for (const l of this.ls) l(v); }
+}
+
+const CONFIG_KEY = 'magic-fishing.recognizer.v1';
+const GOLD_KEY = 'magic-fishing.gold.v1';
+
+/**
+ * Общие сервисы игры: распознаватели, лог попыток, настройки, голда.
+ * Единая точка, через которую сцены и отладочная панель работают с ядром.
+ */
+export class Services {
+  readonly castRecognizer: SigilRecognizer;
+  readonly fightRecognizer: SigilRecognizer;
+  readonly log = new AttemptLog(new LocalStorageStorage());
+  readonly onAttempt = new Signal<{ record: AttemptRecord; result: RecognitionResult }>();
+  readonly onConfig = new Signal<RecognizerConfig>();
+  readonly onGold = new Signal<number>();
+  /** Режим разметки: какой сигил игрок сейчас намеренно рисует (для калибровки по логам). */
+  labelSigil: string | null = null;
+  /** Текущее вываживание (для отладочной панели). */
+  currentFight: Fight | null = null;
+  private goldValue: number;
+
+  constructor() {
+    const saved = loadJSON<Partial<RecognizerConfig>>(CONFIG_KEY) ?? {};
+    const cfg = { ...DEFAULT_RECOGNIZER_CONFIG, ...saved };
+    this.castRecognizer = new SigilRecognizer(CAST_SIGILS, cfg);
+    this.fightRecognizer = new SigilRecognizer(FIGHT_SIGILS, cfg);
+    this.goldValue = Number(localStorage.getItem(GOLD_KEY) ?? 0) || 0;
+  }
+
+  get config(): Readonly<RecognizerConfig> {
+    return this.fightRecognizer.getConfig();
+  }
+
+  setConfig(patch: Partial<RecognizerConfig>): void {
+    this.castRecognizer.setConfig(patch);
+    this.fightRecognizer.setConfig(patch);
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(this.config));
+    this.onConfig.emit(this.config);
+  }
+
+  resetConfig(): void {
+    localStorage.removeItem(CONFIG_KEY);
+    this.setConfig({ ...DEFAULT_RECOGNIZER_CONFIG });
+  }
+
+  /** Распознать штрих и записать попытку в лог. */
+  recognize(context: 'cast' | 'fight', stroke: readonly Point[], expected: string | null): RecognitionResult {
+    const rec = context === 'cast' ? this.castRecognizer : this.fightRecognizer;
+    const result = rec.recognize(stroke);
+    const record = this.log.add(context, expected ?? (context === 'fight' ? this.labelSigil : null), stroke, result);
+    this.onAttempt.emit({ record, result });
+    return result;
+  }
+
+  get gold(): number { return this.goldValue; }
+
+  addGold(v: number): void {
+    this.goldValue += v;
+    localStorage.setItem(GOLD_KEY, String(this.goldValue));
+    this.onGold.emit(this.goldValue);
+  }
+}
+
+function loadJSON<T>(key: string): T | null {
+  try { return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null; } catch { return null; }
+}
+
+/** Единственный экземпляр на игру. */
+export const services = new Services();

@@ -1,0 +1,17 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #07131f;
+  overflow: hidden;
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+#game {
+  position: fixed;
+  inset: 0;
+  /* Без этого браузер на таче будет скроллить/зумить страницу вместо рисования. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#game canvas { display: block; touch-action: none; }
