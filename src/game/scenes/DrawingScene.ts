@@ -28,6 +28,7 @@ export abstract class DrawingScene extends Phaser.Scene {
         return { x: ((cx - r.left) * this.scale.width) / r.width, y: ((cy - r.top) * this.scale.height) / r.height };
       },
       {
+        onStart: (p) => this.onStrokeStart(p),
         onMove: (pts) => this.strokes.setLive(pts),
         onEnd: (pts) => this.onStroke(pts),
         onCancel: () => this.strokes.clearLive(),
@@ -56,6 +57,9 @@ export abstract class DrawingScene extends Phaser.Scene {
   protected isBlocked(_x: number, _y: number): boolean {
     return false;
   }
+
+  /** Игрок начал штрих (нажал в зоне рисования). */
+  protected onStrokeStart(_p: Point): void {}
 
   /** Штрих завершён (кнопку/палец отпустили). */
   protected abstract onStroke(points: Point[]): void;

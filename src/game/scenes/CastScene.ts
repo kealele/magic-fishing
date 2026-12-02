@@ -1,9 +1,10 @@
 import * as Phaser from 'phaser';
 import { BALANCE } from '@core/content/balance';
 import { LAKE_FISH } from '@core/content/fish';
-import { CAST_SIGILS, type SigilDef } from '@core/content/sigils';
-import { castBonusTimeSec, castGrade, castQuality, rollFish } from '@core/fishing/cast';
-import type { Point } from '@core/gesture/types';
+import { CAST_SIGILS, type CastSigilDef } from '@core/content/sigils';
+import { CastAttempt, castBonusTimeSec, castGrade, castSpeedFactor, rollFish, type CastOutcome } from '@core/fishing/cast';
+import { contourAccuracy } from '@core/gesture/contour';
+import type { Point, Rect } from '@core/gesture/types';
 import type { Layout } from '../layout';
 import { services } from '../services';
 import { THEME, css, textStyle } from '../theme';
@@ -14,24 +15,30 @@ import { DrawingScene } from './DrawingScene';
 
 export interface FightSceneData {
   fish: ReturnType<typeof rollFish>;
-  castQuality: number;
+  cast: CastOutcome;
   timeLimitSec: number;
 }
 
+/** ready — фигура показана, таймер стоит; drawing — игрок начал рисовать, таймер идёт; casting — заброс засчитан. */
 type State = 'ready' | 'drawing' | 'casting';
 
 /** Где кончик удочки (маг стоит на берегу слева). */
 export const rodTip = (l: Layout): Point => ({ x: l.draw.x + 16, y: l.waterY - Math.min(90, l.draw.height * 0.12) });
 
 /**
- * Заброс (GAME_CONCEPT, п. 5): на экране простая фигура, чем быстрее её повторишь — тем лучше заброс.
- * Качество влияет на время вываживания и на размер/редкость рыбы.
+ * Заброс (GAME_CONCEPT, п. 5): на экране простая фигура, игрок повторяет её одним штрихом.
+ * Точность — обводка контура по центру (положение и размер важны).
+ * Таймер стартует с первого касания и не останавливается. Результат = точность (65%) + скорость (35%),
+ * влияет на время вываживания и на размер/редкость рыбы. Правила — в `CastAttempt` (src/core).
  */
 export class CastScene extends DrawingScene {
-  private target!: SigilDef;
+  private target!: CastSigilDef;
   private state: State = 'ready';
-  private shownAt = 0;
+  private attempt!: CastAttempt;
   private ghost!: Phaser.GameObjects.Graphics;
+  /** Контур, который нужно обвести: по нему считается точность (экранные координаты). */
+  private ghostPts: Point[] = [];
+  private ghostRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
   private side!: Phaser.GameObjects.Graphics;
   private title!: Phaser.GameObjects.Text;
   private targetName!: Phaser.GameObjects.Text;
@@ -49,6 +56,7 @@ export class CastScene extends DrawingScene {
     this.setupDrawing();
     this.state = 'ready';
     this.target = Phaser.Utils.Array.GetRandom(CAST_SIGILS);
+    this.attempt = new CastAttempt(this.target.speed);
     this.ghost = this.add.graphics().setAlpha(0);
     this.side = this.add.graphics();
     this.line = this.add.graphics().setDepth(5);
@@ -56,21 +64,20 @@ export class CastScene extends DrawingScene {
     this.targetName = this.add.text(0, 0, this.target.name, textStyle(30, THEME.text, { fontStyle: 'bold' })).setOrigin(0.5, 0);
     this.hint = this.add.text(0, 0, this.target.hint, textStyle(16, THEME.textDim, { align: 'center' })).setOrigin(0.5, 0);
     this.watch = this.add.text(0, 0, '', textStyle(34, THEME.text, { fontStyle: 'bold' })).setOrigin(0.5, 0);
-    this.hud = this.add.text(0, 0, 'Повтори фигуру заклинания как можно быстрее — рисуй в любом месте зоны', textStyle(20, THEME.text));
+    this.hud = this.add.text(0, 0, 'Повтори фигуру точно и быстро — рисуй в любом месте зоны. Таймер пойдёт с первого касания', textStyle(20, THEME.text));
     this.gold = this.add.text(0, 0, '', textStyle(22, '#ffd36b', { fontStyle: 'bold' })).setOrigin(1, 0);
     this.gold.setText(`${services.gold} зол.`);
     this.onLayout(this.layout);
     this.capture.setEnabled(false);
-    this.watch.setText('Готовься…');
-    this.time.delayedCall(700, () => this.reveal());
+    this.watch.setText('0.0 с').setColor(THEME.textDim);
+    this.time.delayedCall(300, () => this.reveal());
   }
 
   override update(time: number, delta: number): void {
     super.update(time, delta);
     if (this.state === 'drawing') {
-      const sec = (performance.now() - this.shownAt) / 1000;
-      const q = castQuality(sec * 1000);
-      this.watch.setText(`${sec.toFixed(1)} с`).setColor(css(castGrade(q).color));
+      const ms = this.attempt.elapsedMs(performance.now());
+      this.watch.setText(`${(ms / 1000).toFixed(1)} с`).setColor(css(castGrade(castSpeedFactor(ms, this.target.speed)).color));
     }
   }
 
@@ -107,6 +114,8 @@ export class CastScene extends DrawingScene {
     this.ghost.clear();
     const r = { x: d.x + d.width / 2 - size / 2, y: d.y + d.height / 2 - size / 2 + d.height * 0.05, width: size, height: size };
     const pts = fitPath(this.target.path, r);
+    this.ghostPts = pts;
+    this.ghostRect = r;
     this.ghost.lineStyle(26, THEME.accent, 0.06);
     strokePolyline(this.ghost, pts);
     this.ghost.lineStyle(4, THEME.accent, 0.35);
@@ -115,46 +124,68 @@ export class CastScene extends DrawingScene {
   }
 
   private reveal(): void {
-    this.state = 'drawing';
-    this.shownAt = performance.now();
     this.capture.setEnabled(true);
     this.tweens.add({ targets: this.ghost, alpha: 1, duration: 200 });
     this.tweens.add({ targets: this.ghost, alpha: 0.55, duration: 700, yoyo: true, repeat: -1, delay: 200 });
   }
 
+  /** Таймер заброса стартует с первого касания (время pointer-события, а не кадра). */
+  protected override onStrokeStart(p: Point): void {
+    if (this.state === 'casting') return;
+    this.attempt.beginStroke(p.t ?? performance.now());
+    this.state = 'drawing';
+  }
+
   protected onStroke(points: Point[]): void {
     if (this.state !== 'drawing') return;
-    const elapsed = performance.now() - this.shownAt;
-    const r = services.recognize('cast', points, this.target.id);
-    const mid = { x: this.layout.draw.x + this.layout.draw.width / 2, y: this.layout.draw.y + this.layout.draw.height * 0.25 };
-    if (r.outcome === 'match' && r.id === this.target.id) {
-      this.success(points, r.candidates[0]!.snapped, elapsed);
+    const endMs = points[points.length - 1]?.t ?? performance.now();
+    // Точность — по показанному контуру (положение и размер важны). Распознаватель — только для подсказок и лога.
+    const m = contourAccuracy(points, this.ghostPts, BALANCE.cast.contourZeroDeviation);
+    const r = services.recognize('cast', points, this.target.id, {
+      cast: { accuracy: round3(m.accuracy), deviation: round3(m.deviation), target: roundRect(this.ghostRect) },
+    });
+    const otherMatch = r.outcome === 'match' && r.id !== this.target.id;
+    const v = this.attempt.submit(m.accuracy, endMs, otherMatch);
+    if (v.ok) {
+      this.success(points, this.ghostPts, v.outcome);
       return;
     }
     this.strokes.fail(points);
     this.shake.add(0.15);
-    if (r.outcome === 'match') floatText(this, mid.x, mid.y, `Это «${CAST_SIGILS.find((s) => s.id === r.id)?.name}», а нужен «${this.target.name}»`, css(THEME.fail), 22);
-    else if (r.outcome === 'near' && r.id === this.target.id) floatText(this, mid.x, mid.y, 'Почти! Ещё раз', css(THEME.near), 26);
-    else floatText(this, mid.x, mid.y, 'Не распознано', css(THEME.fail), 24);
+    const mid = { x: this.layout.draw.x + this.layout.draw.width / 2, y: this.layout.draw.y + this.layout.draw.height * 0.25 };
+    const pct = `${Math.round(v.accuracy * 100)}%`;
+    const min = `${Math.round(BALANCE.cast.minAccuracy * 100)}%`;
+    const sameShape = r.outcome === 'match' && r.id === this.target.id;
+    if (v.accuracy >= services.config.nearThreshold) floatText(this, mid.x, mid.y, `Почти: ${pct}, нужно от ${min}`, css(THEME.near), 26);
+    else if (sameShape) floatText(this, mid.x, mid.y, `Обводи контур в центре: ${pct}`, css(THEME.near), 24);
+    else if (otherMatch) floatText(this, mid.x, mid.y, `Это «${CAST_SIGILS.find((s) => s.id === r.id)?.name}», а нужен «${this.target.name}»`, css(THEME.fail), 22);
+    else floatText(this, mid.x, mid.y, `Не похоже: ${pct}`, css(THEME.fail), 24);
   }
 
-  private success(drawn: Point[], snapped: Point[], elapsedMs: number): void {
+  private success(drawn: Point[], snapped: Point[], cast: CastOutcome): void {
     this.state = 'casting';
     this.capture.setEnabled(false);
     this.tweens.killTweensOf(this.ghost);
     this.tweens.add({ targets: this.ghost, alpha: 0, duration: 200 });
-    const q = castQuality(elapsedMs);
+    const q = cast.result;
     const grade = castGrade(q);
     const c = this.strokes.snap(drawn, snapped, THEME.accent);
     burst(this, c.x, c.y, THEME.accent, 24, 260);
     this.shake.add(0.25);
-    this.watch.setText(`${(elapsedMs / 1000).toFixed(2)} с`);
-    floatText(this, c.x, c.y - 40, grade.label, css(grade.color), 32, 80);
+    this.watch.setText(`${(cast.elapsedMs / 1000).toFixed(2)} с`).setColor(css(castGrade(cast.speedFactor).color));
+    this.hint
+      .setText(
+        `Точность ${Math.round(cast.accuracy * 100)}%\nВремя ${(cast.elapsedMs / 1000).toFixed(2)} с` +
+          (cast.attempts > 1 ? `\nПопыток: ${cast.attempts}` : '') +
+          `\nРезультат ${Math.round(q * 100)}%`,
+      )
+      .setColor(THEME.text);
+    floatText(this, c.x, c.y - 40, `${grade.label} ${Math.round(q * 100)}%`, css(grade.color), 32, 80);
     const bonus = castBonusTimeSec(q);
     floatText(this, c.x, c.y + 10, `+${bonus.toFixed(1)} с на вываживание`, css(THEME.accent), 20, 50);
     this.throwBobber(q, () => {
       const fish = rollFish(LAKE_FISH, q, Math.random);
-      const data: FightSceneData = { fish, castQuality: q, timeLimitSec: BALANCE.fight.baseTimeSec + bonus };
+      const data: FightSceneData = { fish, cast, timeLimitSec: BALANCE.fight.baseTimeSec + bonus };
       this.scene.start('Fight', data);
     });
   }
@@ -194,3 +225,6 @@ export class CastScene extends DrawingScene {
     this.line.clear().lineStyle(1.5, 0xdfefff, 0.7).lineBetween(tip.x, tip.y, bob.x, bob.y);
   }
 }
+
+const round3 = (v: number): number => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : -1);
+const roundRect = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });

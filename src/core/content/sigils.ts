@@ -13,11 +13,27 @@ export interface SigilDef extends SigilShape {
   hint: string;
 }
 
+/** Шкала скорости заброса: быстрее fastMs — максимум, медленнее slowMs — 0, между — линейно. */
+export interface SpeedScale {
+  fastMs: number;
+  slowMs: number;
+}
+
+/**
+ * Фигура заброса: у каждой своя шкала скорости — фигуры рисуются с разной скоростью
+ * (решение автора 2026-12-02). Подбор по живому логу автора (148 штрихов):
+ * fastMs ≈ время быстрых 25% удачных штрихов, slowMs ≈ fastMs × 7 (отношение прежней общей шкалы 0.35 → 2.5 с).
+ * Медианы штриха: Галочка 0.38 с, Зигзаг 0.65 с, Круг 0.64 с.
+ */
+export interface CastSigilDef extends SigilDef {
+  speed: SpeedScale;
+}
+
 /** Фигуры заброса — простые. */
-export const CAST_SIGILS: SigilDef[] = [
-  { id: 'cast_circle', name: 'Круг', hint: 'Замкнутый круг, начать где угодно', path: circle(), closed: true },
-  { id: 'cast_check', name: 'Галочка', hint: 'Короткий штрих вниз, длинный вверх', path: polyline([[0, 0.55], [0.35, 1], [1, 0]]), closed: false, corners: 1 },
-  { id: 'cast_z', name: 'Зигзаг', hint: 'Буква Z', path: polyline([[0, 0], [1, 0], [0, 1], [1, 1]]), closed: false, corners: 2 },
+export const CAST_SIGILS: CastSigilDef[] = [
+  { id: 'cast_circle', name: 'Круг', hint: 'Замкнутый круг, начать где угодно', path: circle(), closed: true, speed: { fastMs: 550, slowMs: 3900 } },
+  { id: 'cast_check', name: 'Галочка', hint: 'Короткий штрих вниз, длинный вверх', path: polyline([[0, 0.55], [0.35, 1], [1, 0]]), closed: false, corners: 1, speed: { fastMs: 300, slowMs: 2100 } },
+  { id: 'cast_z', name: 'Зигзаг', hint: 'Буква Z', path: polyline([[0, 0], [1, 0], [0, 1], [1, 1]]), closed: false, corners: 2, speed: { fastMs: 550, slowMs: 3900 } },
 ];
 
 /** Боевые сигилы вываживания: 3 уровня сложности по 2. */

@@ -57,10 +57,10 @@ export class Services {
   }
 
   /** Распознать штрих и записать попытку в лог. */
-  recognize(context: 'cast' | 'fight', stroke: readonly Point[], expected: string | null): RecognitionResult {
+  recognize(context: 'cast' | 'fight', stroke: readonly Point[], expected: string | null, extra: Partial<AttemptRecord> = {}): RecognitionResult {
     const rec = context === 'cast' ? this.castRecognizer : this.fightRecognizer;
     const result = rec.recognize(stroke);
-    const record = this.log.add(context, expected ?? (context === 'fight' ? this.labelSigil : null), stroke, result);
+    const record = this.log.add(context, expected ?? (context === 'fight' ? this.labelSigil : null), stroke, result, extra);
     this.onAttempt.emit({ record, result });
     return result;
   }

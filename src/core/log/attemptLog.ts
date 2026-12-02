@@ -1,5 +1,5 @@
 import type { RecognitionResult } from '../gesture/recognizer';
-import type { Point } from '../gesture/types';
+import type { Point, Rect } from '../gesture/types';
 
 /**
  * Лог всех попыток рисования — сырьё для калибровки погрешности по реальным игрокам
@@ -19,6 +19,8 @@ export interface AttemptRecord {
   scores: Record<string, number>;
   durationMs: number;
   points: Array<[number, number, number]>;
+  /** Заброс: точность обводки контура и где был контур (экранные координаты) — для калибровки. */
+  cast?: { accuracy: number; deviation: number; target: Rect };
 }
 
 export interface AttemptStorage {
@@ -49,7 +51,7 @@ export class AttemptLog {
     this.records = storage.load();
   }
 
-  add(context: AttemptRecord['context'], expected: string | null, stroke: readonly Point[], r: RecognitionResult): AttemptRecord {
+  add(context: AttemptRecord['context'], expected: string | null, stroke: readonly Point[], r: RecognitionResult, extra: Partial<AttemptRecord> = {}): AttemptRecord {
     const t0 = stroke[0]?.t ?? 0;
     const rec: AttemptRecord = {
       ts: Date.now(),
@@ -63,6 +65,7 @@ export class AttemptLog {
       scores: Object.fromEntries(r.candidates.map((c) => [c.id, round(c.score)])),
       durationMs: Math.round((stroke[stroke.length - 1]?.t ?? t0) - t0),
       points: stroke.map((p) => [Math.round(p.x), Math.round(p.y), Math.round((p.t ?? t0) - t0)]),
+      ...extra,
     };
     this.records.push(rec);
     if (this.records.length > this.limit) this.records.splice(0, this.records.length - this.limit);
