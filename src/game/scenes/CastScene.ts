@@ -28,8 +28,8 @@ export const rodTip = (l: Layout): Point => ({ x: l.draw.x + 16, y: l.waterY - M
 /**
  * Заброс (GAME_CONCEPT, п. 5): на экране простая фигура, игрок повторяет её одним штрихом.
  * Точность — обводка контура по центру (положение и размер важны).
- * Таймер стартует с первого касания и не останавливается. Результат = точность (65%) + скорость (35%),
- * влияет на время вываживания и на размер/редкость рыбы. Правила — в `CastAttempt` (src/core).
+ * Таймер стартует с первого касания и не останавливается. Результат = точность × (70% + 30% × скорость):
+ * скорость только снижает. Результат влияет на время вываживания и на размер/редкость рыбы. Правила — в `CastAttempt` (src/core).
  */
 export class CastScene extends DrawingScene {
   private target!: CastSigilDef;
@@ -147,6 +147,8 @@ export class CastScene extends DrawingScene {
     const otherMatch = r.outcome === 'match' && r.id !== this.target.id;
     const v = this.attempt.submit(m.accuracy, endMs, otherMatch);
     if (v.ok) {
+      const o = v.outcome;
+      services.log.annotateLastCast({ elapsedMs: Math.round(o.elapsedMs), speed: round3(o.speedFactor), result: round3(o.result), grade: o.grade });
       this.success(points, this.ghostPts, v.outcome);
       return;
     }
@@ -176,15 +178,19 @@ export class CastScene extends DrawingScene {
     this.hint
       .setText(
         `Точность ${Math.round(cast.accuracy * 100)}%\nВремя ${(cast.elapsedMs / 1000).toFixed(2)} с` +
+          (cast.speedMultiplier < 0.995 ? ` (−${Math.round((1 - cast.speedMultiplier) * 100)}%)` : '') +
           (cast.attempts > 1 ? `\nПопыток: ${cast.attempts}` : '') +
-          `\nРезультат ${Math.round(q * 100)}%`,
+          `\nРезультат ${Math.round(q * 100)}%` +
+          (cast.bonus > 0 ? '' : '\nБез бонуса'),
       )
       .setColor(THEME.text);
     floatText(this, c.x, c.y - 40, `${grade.label} ${Math.round(q * 100)}%`, css(grade.color), 32, 80);
-    const bonus = castBonusTimeSec(q);
-    floatText(this, c.x, c.y + 10, `+${bonus.toFixed(1)} с на вываживание`, css(THEME.accent), 20, 50);
+    // Бонус (время и шанс редкой рыбы) зависит от оценки: «Отличный» +8 с, «Хороший» +2.5…4 с, ниже — нет.
+    const bonus = castBonusTimeSec(cast.bonus);
+    const bonusText = bonus > 0 ? `+${bonus.toFixed(1)} с на вываживание` : 'Без бонуса к вываживанию';
+    floatText(this, c.x, c.y + 10, bonusText, css(THEME.accent), 20, 50);
     this.throwBobber(q, () => {
-      const fish = rollFish(LAKE_FISH, q, Math.random);
+      const fish = rollFish(LAKE_FISH, cast.fishQuality, Math.random);
       const data: FightSceneData = { fish, cast, timeLimitSec: BALANCE.fight.baseTimeSec + bonus };
       this.scene.start('Fight', data);
     });

@@ -22,8 +22,11 @@ export interface SpeedScale {
 /**
  * Фигура заброса: у каждой своя шкала скорости — фигуры рисуются с разной скоростью
  * (решение автора 2026-12-02). Подбор по живому логу автора (148 штрихов):
- * fastMs ≈ время быстрых 25% удачных штрихов, slowMs ≈ fastMs × 7 (отношение прежней общей шкалы 0.35 → 2.5 с).
- * Медианы штриха: Галочка 0.38 с, Зигзаг 0.65 с, Круг 0.64 с.
+ * Подбор по трём логам автора (335 удачных штрихов, решение 2026-12-02):
+ * fastMs ≈ быстрые 10% штрихов, slowMs ≈ медленные 10% (средний заброс получает ~70–75% скорости).
+ * История: × 7 от быстрых 25% (время почти не влияло) → × 2.5 → быстрые/медленные 10% → быстрые 10% / медленные 25%
+ * (слишком жёстко, автор вернул быстрые/медленные 10%).
+ * Медианы штриха по всем логам: Галочка 0.38 с, Зигзаг 0.68 с, Круг 0.71 с (от лога к логу автор рисует быстрее).
  */
 export interface CastSigilDef extends SigilDef {
   speed: SpeedScale;
@@ -31,9 +34,9 @@ export interface CastSigilDef extends SigilDef {
 
 /** Фигуры заброса — простые. */
 export const CAST_SIGILS: CastSigilDef[] = [
-  { id: 'cast_circle', name: 'Круг', hint: 'Замкнутый круг, начать где угодно', path: circle(), closed: true, speed: { fastMs: 550, slowMs: 3900 } },
-  { id: 'cast_check', name: 'Галочка', hint: 'Короткий штрих вниз, длинный вверх', path: polyline([[0, 0.55], [0.35, 1], [1, 0]]), closed: false, corners: 1, speed: { fastMs: 300, slowMs: 2100 } },
-  { id: 'cast_z', name: 'Зигзаг', hint: 'Буква Z', path: polyline([[0, 0], [1, 0], [0, 1], [1, 1]]), closed: false, corners: 2, speed: { fastMs: 550, slowMs: 3900 } },
+  { id: 'cast_circle', name: 'Круг', hint: 'Замкнутый круг, начать где угодно', path: circle(), closed: true, speed: { fastMs: 530, slowMs: 1250 } },
+  { id: 'cast_check', name: 'Галочка', hint: 'Короткий штрих вниз, длинный вверх', path: polyline([[0, 0.55], [0.35, 1], [1, 0]]), closed: false, corners: 1, speed: { fastMs: 250, slowMs: 750 } },
+  { id: 'cast_z', name: 'Зигзаг', hint: 'Буква Z', path: polyline([[0, 0], [1, 0], [0, 1], [1, 1]]), closed: false, corners: 2, speed: { fastMs: 500, slowMs: 1300 } },
 ];
 
 /** Боевые сигилы вываживания: 3 уровня сложности по 2. */

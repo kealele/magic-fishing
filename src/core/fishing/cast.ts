@@ -5,14 +5,18 @@ import { clamp, lerp, type Rng } from '../util/rng';
 
 export type CastConfig = typeof BALANCE.cast;
 
-/** Точность 0..1: доля пути от порога засчитывания (70%) до «идеала» (95%). */
-export function castAccuracyFactor(accuracy: number, cfg: CastConfig = BALANCE.cast): number {
-  return clamp((accuracy - cfg.minAccuracy) / (cfg.perfectAccuracy - cfg.minAccuracy), 0, 1);
+/**
+ * Скорость 0..1 по времени заброса и шкале фигуры: ≤ fastMs — 1, ≥ slowMs — 0,
+ * между — 1 − t^speedCurvePower (t — опоздание 0..1): чуть медленнее максимума почти не наказывается.
+ */
+export function castSpeedFactor(elapsedMs: number, scale: SpeedScale, cfg: CastConfig = BALANCE.cast): number {
+  const t = clamp((elapsedMs - scale.fastMs) / (scale.slowMs - scale.fastMs), 0, 1);
+  return 1 - t ** cfg.speedCurvePower;
 }
 
-/** Скорость 0..1 по времени заброса и шкале фигуры: ≤ fastMs — 1, ≥ slowMs — 0, между — линейно. */
-export function castSpeedFactor(elapsedMs: number, scale: SpeedScale): number {
-  return clamp(1 - (elapsedMs - scale.fastMs) / (scale.slowMs - scale.fastMs), 0, 1);
+/** Множитель результата от скорости: 1 при максимальной скорости, 1 − speedMaxPenalty (0.7) при нулевой. Никогда не больше 1. */
+export function castSpeedMultiplier(speedFactor: number, cfg: CastConfig = BALANCE.cast): number {
+  return 1 - cfg.speedMaxPenalty * (1 - clamp(speedFactor, 0, 1));
 }
 
 export interface CastOutcome {
@@ -22,17 +26,28 @@ export interface CastOutcome {
   elapsedMs: number;
   /** Сколько штрихов понадобилось. */
   attempts: number;
-  accuracyFactor: number;
+  /** Скорость 0..1 по шкале фигуры. */
   speedFactor: number;
-  /** Итог заброса 0..1: точность и скорость с весами 65/35. Влияет на время вываживания и на рыбу. */
+  /** Во сколько раз скорость уменьшила результат: 1 − speedMaxPenalty..1 (0.7..1). */
+  speedMultiplier: number;
+  /** Итог заброса 0..1 = точность × множитель скорости. Никогда не выше точности. */
   result: number;
+  /** Оценка заброса по результату. */
+  grade: CastGradeId;
+  /** Бонус 0..1 = доп. время вываживания / maxBonusTimeSec (castBonus). */
+  bonus: number;
+  /** Качество улова для rollFish (шанс редкой и крупной рыбы): = bonus, если у оценки не задано своё fishQuality. */
+  fishQuality: number;
 }
 
 export function castOutcome(accuracy: number, elapsedMs: number, speed: SpeedScale, attempts = 1, cfg: CastConfig = BALANCE.cast): CastOutcome {
-  const accuracyFactor = castAccuracyFactor(accuracy, cfg);
-  const speedFactor = castSpeedFactor(elapsedMs, speed);
-  const result = cfg.accuracyWeight * accuracyFactor + (1 - cfg.accuracyWeight) * speedFactor;
-  return { accuracy, elapsedMs, attempts, accuracyFactor, speedFactor, result };
+  const speedFactor = castSpeedFactor(elapsedMs, speed, cfg);
+  const speedMultiplier = castSpeedMultiplier(speedFactor, cfg);
+  const result = clamp(accuracy, 0, 1) * speedMultiplier;
+  const grade = gradeOf(result, cfg);
+  const bonus = castBonus(result, cfg);
+  const fishQuality = 'fishQuality' in grade ? grade.fishQuality : bonus;
+  return { accuracy, elapsedMs, attempts, speedFactor, speedMultiplier, result, grade: grade.id, bonus, fishQuality };
 }
 
 export type StrokeVerdict =
@@ -86,20 +101,50 @@ export class CastAttempt {
   }
 }
 
+export type CastGradeId = CastConfig['grades'][number]['id'];
+
 export interface CastGrade {
+  id: CastGradeId;
   label: string;
   color: number;
 }
 
-export function castGrade(result: number): CastGrade {
-  if (result >= 0.9) return { label: 'Идеальный заброс!', color: 0xffe066 };
-  if (result >= 0.6) return { label: 'Отличный заброс', color: 0x9dff9d };
-  if (result >= 0.3) return { label: 'Хороший заброс', color: 0xbfe3ff };
-  return { label: 'Слабый заброс', color: 0xc0c0c0 };
+const GRADE_VIEW: Record<CastGradeId, { label: string; color: number }> = {
+  perfect: { label: 'Отличный заброс!', color: 0xffe066 },
+  great: { label: 'Хороший заброс', color: 0x9dff9d },
+  good: { label: 'Обычный заброс', color: 0xbfe3ff },
+  weak: { label: 'Слабый заброс', color: 0xc0c0c0 },
+};
+
+function gradeIndex(result: number, cfg: CastConfig): number {
+  const i = cfg.grades.findIndex((g) => result >= g.minResult);
+  return i < 0 ? cfg.grades.length - 1 : i;
 }
 
-/** Бонус ко времени вываживания от результата заброса, секунды. */
-export const castBonusTimeSec = (result: number): number => clamp(result, 0, 1) * BALANCE.cast.maxBonusTimeSec;
+function gradeOf(result: number, cfg: CastConfig = BALANCE.cast): CastConfig['grades'][number] {
+  return cfg.grades[gradeIndex(result, cfg)]!;
+}
+
+/**
+ * Бонус заброса 0..1 по результату: доп. время вываживания / maxBonusTimeSec.
+ * Время внутри оценки — линейно от bonusTimeSec[0] (нижняя граница) до bonusTimeSec[1] (порог следующей оценки).
+ */
+export function castBonus(result: number, cfg: CastConfig = BALANCE.cast): number {
+  const i = gradeIndex(result, cfg);
+  const g = cfg.grades[i]!;
+  const upper = i === 0 ? 1 : cfg.grades[i - 1]!.minResult;
+  const t = upper > g.minResult ? clamp((result - g.minResult) / (upper - g.minResult), 0, 1) : 0;
+  return lerp(g.bonusTimeSec[0], g.bonusTimeSec[1], t) / cfg.maxBonusTimeSec;
+}
+
+/** Оценка заброса по результату 0..1 (пороги и множители бонуса — BALANCE.cast.grades). */
+export function castGrade(result: number, cfg: CastConfig = BALANCE.cast): CastGrade {
+  const g = gradeOf(result, cfg);
+  return { id: g.id, ...GRADE_VIEW[g.id] };
+}
+
+/** Доп. время вываживания от бонуса заброса (CastOutcome.bonus), секунды. */
+export const castBonusTimeSec = (bonus: number): number => clamp(bonus, 0, 1) * BALANCE.cast.maxBonusTimeSec;
 
 export interface HookedFish {
   species: FishSpecies;
@@ -112,7 +157,8 @@ export interface HookedFish {
 }
 
 /**
- * Какая рыба клюнула (клюёт всегда): результат заброса 0..1 повышает шанс редкой рыбы и смещает размер к крупному.
+ * Какая рыба клюнула (клюёт всегда): качество улова (CastOutcome.fishQuality, обычно 0..1, у «Отличного» 1.5)
+ * повышает шанс редкой рыбы и смещает размер к крупному: средний размер = (1 + 2q) / (2 + 2q) диапазона вида.
  */
 export function rollFish(pool: readonly FishSpecies[], quality: number, rng: Rng): HookedFish {
   const weights = pool.map((f) => f.weight * (1 + RARITY_QUALITY_BOOST[f.rarity] * quality));

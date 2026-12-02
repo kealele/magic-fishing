@@ -19,8 +19,11 @@ export interface AttemptRecord {
   scores: Record<string, number>;
   durationMs: number;
   points: Array<[number, number, number]>;
-  /** Заброс: точность обводки контура и где был контур (экранные координаты) — для калибровки. */
-  cast?: { accuracy: number; deviation: number; target: Rect };
+  /**
+   * Заброс: точность обводки контура и где был контур (экранные координаты) — для калибровки.
+   * У засчитанного штриха — ещё итог заброса: время от первого касания, скорость, результат и оценка.
+   */
+  cast?: { accuracy: number; deviation: number; target: Rect; elapsedMs?: number; speed?: number; result?: number; grade?: string };
 }
 
 export interface AttemptStorage {
@@ -74,6 +77,14 @@ export class AttemptLog {
   }
 
   all(): readonly AttemptRecord[] { return this.records; }
+
+  /** Дополнить данные заброса последней записи (итог известен только после проверки штриха). */
+  annotateLastCast(extra: Partial<NonNullable<AttemptRecord["cast"]>>): void {
+    const last = this.records[this.records.length - 1];
+    if (!last?.cast) return;
+    last.cast = { ...last.cast, ...extra };
+    this.storage.save(this.records);
+  }
 
   clear(): void {
     this.records = [];
