@@ -4,7 +4,7 @@ import type { HookedFish } from './cast';
 import { MultiplierTracker, type MultiplierEntry } from './multiplier';
 
 /**
- * Вываживание — чистая модель без движка (GAME_CONCEPT, п. 4 и решения п. 10):
+ * Вываживание — чистая модель без движка (GAME_CONCEPT, п. 4 и решения п. 10; спецификация — docs/fight.md):
  *  - fighting: рыба сопротивляется; заклинания снимают HP и добавляют множитель;
  *  - stunned: HP = 0, рыба уже не сорвётся; можно добирать множитель до конца таймера или вытащить;
  *  - caught: рыба поймана (таймер кончился в stunned или игрок вытащил);

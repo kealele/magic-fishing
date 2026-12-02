@@ -19,7 +19,7 @@ export interface ResultSceneData {
 }
 
 /**
- * Вываживание (GAME_CONCEPT, п. 4): игрок рисует сигилы из книги заклинаний,
+ * Вываживание (GAME_CONCEPT п. 4, docs/fight.md): игрок рисует сигилы из книги заклинаний,
  * заклинания снимают HP рыбы и набирают множитель цены. Время идёт и во время рисования.
  */
 export class FightScene extends DrawingScene {
