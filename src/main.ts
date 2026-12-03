@@ -4,6 +4,7 @@ import { BackgroundScene } from './game/scenes/BackgroundScene';
 import { BootScene } from './game/scenes/BootScene';
 import { CastScene } from './game/scenes/CastScene';
 import { FightScene } from './game/scenes/FightScene';
+import { InventoryScene } from './game/scenes/InventoryScene';
 import { ResultScene } from './game/scenes/ResultScene';
 import { services } from './game/services';
 
@@ -14,8 +15,8 @@ const game = new Phaser.Game({
   parent: 'game',
   backgroundColor: '#07131f',
   scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' },
-  // Порядок = порядок отрисовки: фон снизу, результат сверху.
-  scene: [BootScene, BackgroundScene, CastScene, FightScene, ResultScene],
+  // Порядок = порядок отрисовки: фон снизу, результат и сумка сверху.
+  scene: [BootScene, BackgroundScene, CastScene, FightScene, ResultScene, InventoryScene],
   input: { activePointers: 1 },
   disableContextMenu: true,
   banner: false,

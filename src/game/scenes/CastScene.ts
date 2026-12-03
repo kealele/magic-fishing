@@ -12,6 +12,8 @@ import { burst, floatText } from '../view/fx';
 import { strokePolyline } from '../view/draw';
 import { drawSigilIcon, fitPath } from '../view/sigilIcon';
 import { DrawingScene } from './DrawingScene';
+import type { InventorySceneData } from './InventoryScene';
+import { Button } from '../ui/Button';
 
 export interface FightSceneData {
   fish: ReturnType<typeof rollFish>;
@@ -47,6 +49,8 @@ export class CastScene extends DrawingScene {
   private hud!: Phaser.GameObjects.Text;
   private gold!: Phaser.GameObjects.Text;
   private line!: Phaser.GameObjects.Graphics;
+  /** «На берег» — в лавку; только пока заброс не начат. */
+  private shoreBtn!: Button;
 
   constructor() {
     super('Cast');
@@ -66,7 +70,7 @@ export class CastScene extends DrawingScene {
     this.watch = this.add.text(0, 0, '', textStyle(34, THEME.text, { fontStyle: 'bold' })).setOrigin(0.5, 0);
     this.hud = this.add.text(0, 0, 'Повтори фигуру точно и быстро — рисуй в любом месте зоны. Таймер пойдёт с первого касания', textStyle(20, THEME.text));
     this.gold = this.add.text(0, 0, '', textStyle(22, '#ffd36b', { fontStyle: 'bold' })).setOrigin(1, 0);
-    this.gold.setText(`${services.gold} зол.`);
+    this.shoreBtn = new Button(this, 0, 0, 'На берег [B]', () => this.toShore(), { width: 170, height: 44, color: 0xffd36b, key: 'B' });
     this.onLayout(this.layout);
     this.capture.setEnabled(false);
     this.watch.setText('0.0 с').setColor(THEME.textDim);
@@ -103,8 +107,19 @@ export class CastScene extends DrawingScene {
       this.hint.setPosition(cx, s.y + 112 + size).setWordWrapWidth(s.width - 30);
       this.watch.setPosition(cx, s.y + s.height - 70);
     }
-    this.hud.setPosition(l.hud.x + 12, l.hud.y + 12).setWordWrapWidth(l.hud.width - 180);
-    this.gold.setPosition(l.hud.x + l.hud.width - 12, l.hud.y + 12);
+    const inv = services.inventory;
+    if (l.portrait) {
+      // телефон: строка «голда · сумка | На берег», под ней подсказка во всю ширину
+      this.shoreBtn.setPosition(l.hud.x + l.hud.width - 6 - 85, l.hud.y + 6 + 22);
+      this.gold.setText(`${services.gold} зол.
+Сумка ${inv.usedCells}/${inv.totalCells}`).setFontSize(17).setAlign('left').setOrigin(0, 0.5).setPosition(l.hud.x + 12, l.hud.y + 28);
+      this.hud.setFontSize(14).setPosition(l.hud.x + 12, l.hud.y + 54).setWordWrapWidth(l.hud.width - 24);
+    } else {
+      this.shoreBtn.setPosition(l.hud.x + l.hud.width - 12 - 85, l.hud.y + l.hud.height / 2);
+      this.gold.setText(`${services.gold} зол.
+Сумка ${inv.usedCells}/${inv.totalCells}`).setFontSize(22).setAlign('right').setOrigin(1, 0).setPosition(l.hud.x + l.hud.width - 12 - 170 - 14, l.hud.y + 10);
+      this.hud.setFontSize(20).setPosition(l.hud.x + 12, l.hud.y + 12).setWordWrapWidth(l.hud.width - 330);
+    }
     this.drawGhost();
   }
 
@@ -134,6 +149,14 @@ export class CastScene extends DrawingScene {
     if (this.state === 'casting') return;
     this.attempt.beginStroke(p.t ?? performance.now());
     this.state = 'drawing';
+    this.shoreBtn.setVisible(false);
+  }
+
+  /** Лавка на берегу (docs/inventory.md): продажа улова. Пока локация одна — кнопка на экране заброса. */
+  private toShore(): void {
+    if (this.state !== 'ready') return;
+    const data: InventorySceneData = { mode: 'shop' };
+    this.scene.start('Inventory', data);
   }
 
   protected onStroke(points: Point[]): void {

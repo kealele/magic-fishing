@@ -2,13 +2,16 @@ import * as Phaser from 'phaser';
 import type { FishSpecies } from '@core/content/fish';
 import type { Rect } from '@core/gesture/types';
 
-/** Процедурный рисунок рыбы, смотрит вправо, центр в (0,0), длина len. Позже заменяется спрайтом. */
-export function drawFish(g: Phaser.GameObjects.Graphics, species: FishSpecies, len: number): void {
+/**
+ * Процедурный рисунок рыбы, смотрит вправо, центр тела в (0,0), длина len. Позже заменяется спрайтом.
+ * Габарит без свечения: от −0.62·len (хвост) до +0.45·len, по высоте ≈ ±0.36·len у самой высокой (сом).
+ */
+export function drawFish(g: Phaser.GameObjects.Graphics, species: FishSpecies, len: number, opts: { glow?: boolean } = {}): void {
   const { body, fin, glow } = species.colors;
   const h = len * (species.id === 'witchpike' ? 0.26 : species.id === 'mooncat' ? 0.42 : 0.36);
   g.clear();
   // свечение
-  g.fillStyle(glow, 0.12).fillEllipse(0, 0, len * 1.25, h * 1.8);
+  if (opts.glow !== false) g.fillStyle(glow, 0.12).fillEllipse(0, 0, len * 1.25, h * 1.8);
   // хвост
   g.fillStyle(fin, 1).fillTriangle(-len * 0.38, 0, -len * 0.62, -h * 0.55, -len * 0.62, h * 0.55);
   // спинной и брюшной плавники

@@ -1,7 +1,10 @@
+import { BALANCE } from '@core/content/balance';
+import { speciesById } from '@core/content/fish';
 import { CAST_SIGILS, FIGHT_SIGILS } from '@core/content/sigils';
 import type { Fight } from '@core/fishing/fight';
 import { DEFAULT_RECOGNIZER_CONFIG, SigilRecognizer, type RecognitionResult, type RecognizerConfig } from '@core/gesture/recognizer';
 import type { Point } from '@core/gesture/types';
+import { Inventory, type InventoryState } from '@core/inventory/inventory';
 import { AttemptLog, LocalStorageStorage, type AttemptRecord } from '@core/log/attemptLog';
 
 type Listener<T> = (v: T) => void;
@@ -14,9 +17,10 @@ class Signal<T> {
 
 const CONFIG_KEY = 'magic-fishing.recognizer.v1';
 const GOLD_KEY = 'magic-fishing.gold.v1';
+const INVENTORY_KEY = 'magic-fishing.inventory.v1';
 
 /**
- * Общие сервисы игры: распознаватели, лог попыток, настройки, голда.
+ * Общие сервисы игры: распознаватели, лог попыток, настройки, голда, инвентарь (сохраняются в браузере).
  * Единая точка, через которую сцены и отладочная панель работают с ядром.
  */
 export class Services {
@@ -26,6 +30,8 @@ export class Services {
   readonly onAttempt = new Signal<{ record: AttemptRecord; result: RecognitionResult }>();
   readonly onConfig = new Signal<RecognizerConfig>();
   readonly onGold = new Signal<number>();
+  /** Сетка улова (docs/inventory.md). */
+  readonly inventory = new Inventory(BALANCE.inventory.cols, BALANCE.inventory.rows, (id) => speciesById(id)?.shape);
   /** Режим разметки: какой сигил игрок сейчас намеренно рисует (для калибровки по логам). */
   labelSigil: string | null = null;
   /** Текущее вываживание (для отладочной панели). */
@@ -38,6 +44,8 @@ export class Services {
     this.castRecognizer = new SigilRecognizer(CAST_SIGILS, cfg);
     this.fightRecognizer = new SigilRecognizer(FIGHT_SIGILS, cfg);
     this.goldValue = Number(localStorage.getItem(GOLD_KEY) ?? 0) || 0;
+    this.inventory.load(loadJSON<InventoryState>(INVENTORY_KEY));
+    this.inventory.onChange(() => localStorage.setItem(INVENTORY_KEY, JSON.stringify(this.inventory.toJSON())));
   }
 
   get config(): Readonly<RecognizerConfig> {

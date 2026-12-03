@@ -1,15 +1,18 @@
 import * as Phaser from 'phaser';
 import { RARITY_LABEL } from '@core/content/fish';
 import { SPELLS } from '@core/content/spells';
+import type { CaughtFish } from '@core/inventory/inventory';
 import { services } from '../services';
 import { THEME, textStyle } from '../theme';
 import { Button } from '../ui/Button';
 import { drawFish } from '../view/FishView';
 import type { ResultSceneData } from './FightScene';
+import type { InventorySceneData } from './InventoryScene';
 
 /**
  * Экран улова (GAME_CONCEPT, п. 3.4 и п. 7): название, изображение, размер, цена,
- * «Отпустить» / «Забрать». Инвентарь-сетка — следующий этап; сейчас «Забрать» начисляет голду.
+ * «Отпустить» / «Забрать». «Забрать» открывает сумку (docs/inventory.md): улов ложится в сетку сам, если есть место,
+ * иначе — переложить/выбросить. Голда — только при продаже в лавке.
  */
 export class ResultScene extends Phaser.Scene {
   constructor() {
@@ -58,16 +61,21 @@ export class ResultScene extends Phaser.Scene {
       this.tweens.add({ targets: price, scale: 1, duration: 400, ease: 'Back.Out', delay: 200 });
 
       const by = y + ph - 50;
-      panel.add(new Button(this, cx - 120, by, 'Отпустить', () => this.next(), { width: 200, color: 0x8fb3c9, key: 'R' }));
-      panel.add(new Button(this, cx + 120, by, 'Забрать [Enter]', () => this.take(f.finalPrice), { width: 200, color: 0x9dff9d, key: 'ENTER' }));
+      const catchData: CaughtFish = { speciesId: sp.id, size: f.fish.size, price: f.finalPrice };
+      const inv = services.inventory;
+      const roomText = inv.findSpot(sp.id) ? `В сумке место есть (занято ${inv.usedCells}/${inv.totalCells})` : 'В сумке нет места — откроется сетка, чтобы переложить';
+      panel.add(this.add.text(cx, by - 46, roomText, textStyle(14, inv.findSpot(sp.id) ? THEME.textDim : '#ffd36b')).setOrigin(0.5, 0.5));
+      panel.add(new Button(this, cx - 120, by, 'Отпустить [R]', () => this.next(), { width: 200, color: 0x8fb3c9, key: 'R' }));
+      panel.add(new Button(this, cx + 120, by, 'Забрать [Enter]', () => this.take(catchData), { width: 200, color: 0x9dff9d, key: 'ENTER' }));
     }
     panel.setAlpha(0).setY(20);
     this.tweens.add({ targets: panel, alpha: 1, y: 0, duration: 250, ease: 'Quad.Out' });
   }
 
-  private take(price: number): void {
-    services.addGold(price);
-    this.next();
+  private take(fish: CaughtFish): void {
+    this.scene.stop('Fight');
+    const data: InventorySceneData = { mode: 'stash', incoming: fish };
+    this.scene.start('Inventory', data);
   }
 
   private next(): void {
