@@ -76,7 +76,9 @@ export class DebugPanel {
       <div id="dbg-log" class="dim"></div>
       <div class="row"><button id="dbg-export">Скачать лог (JSON)</button><button id="dbg-clear">Очистить лог</button></div>
       <h3>Вываживание</h3>
-      <div class="row"><button id="dbg-time">+10 с</button></div>`;
+      <div class="row"><button id="dbg-time">+10 с</button></div>
+      <h3>Вылазка</h3>
+      <div class="row"><button id="dbg-trip">−60 с</button><button id="dbg-trip-end">Время вышло</button></div>`;
     document.body.append(this.root);
 
     const sl = this.root.querySelector<HTMLDivElement>('#dbg-sliders')!;
@@ -105,6 +107,8 @@ export class DebugPanel {
     this.root.querySelector<HTMLButtonElement>('#dbg-export')!.onclick = () => this.export();
     this.root.querySelector<HTMLButtonElement>('#dbg-clear')!.onclick = () => { this.s.log.clear(); this.renderLog(); };
     this.root.querySelector<HTMLButtonElement>('#dbg-time')!.onclick = () => this.s.currentFight?.addTime(10);
+    this.root.querySelector<HTMLButtonElement>('#dbg-trip')!.onclick = () => this.s.trip?.advance(60_000);
+    this.root.querySelector<HTMLButtonElement>('#dbg-trip-end')!.onclick = () => this.s.trip?.advance(this.s.trip.remainingMs);
 
     window.addEventListener('keydown', (e) => { if (e.key === '`' || e.key === 'ё') this.toggle(); });
     s.onConfig.on(() => this.renderConfig());

@@ -1,7 +1,7 @@
 import * as Phaser from 'phaser';
 import { createTextures } from '../view/textures';
 
-/** Подготовка общих ресурсов и запуск фона + первой игровой сцены. */
+/** Подготовка общих ресурсов и запуск хаба (фон рыбалки запускается с вылазкой — src/game/flow.ts). */
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot');
@@ -9,7 +9,6 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     createTextures(this);
-    this.scene.launch('Background');
-    this.scene.start('Cast');
+    this.scene.start('Hub');
   }
 }

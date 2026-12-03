@@ -1,6 +1,8 @@
 import * as Phaser from 'phaser';
 import { RARITY_LABEL, speciesById } from '@core/content/fish';
+import type { Rect } from '@core/gesture/types';
 import { rotateCells, shapeBounds, type CaughtFish, type InventoryItem, type Placement, type Rotation } from '@core/inventory/inventory';
+import { continueTrip, tripTimeUp } from '../flow';
 import { services } from '../services';
 import { THEME, css, textStyle } from '../theme';
 import { Button } from '../ui/Button';
@@ -8,10 +10,13 @@ import { FishTile, RARITY_COLOR } from '../view/FishTile';
 import { burst, floatText } from '../view/fx';
 
 /**
- * stash — после «Забрать»: улов кладётся в сетку сам, если есть место; иначе рыба «в руке» —
- * переложи/выбрось кого-то и перетащи её в сетку или отпусти. shop — лавка на берегу: продажа.
+ * stash — на вылазке после «Забрать»: улов кладётся в сетку сам, если есть место; иначе рыба «в руке» —
+ * переложи/выбрось кого-то и перетащи её в сетку или отпусти. «Дальше» — следующий заброс или итоги вылазки.
+ * bag — сумка из хаба (кнопка «Сумка»): посмотреть, переложить, выбросить; закрывается обратно в хаб.
+ * shop — продажа во вкладке «Продать рыбу» Рыбной лавки (docs/hub.md): сцена рисуется внутри окна здания (frame),
+ * без своей шапки и кнопки выхода — окно закрывает здание.
  */
-export type InventorySceneData = { mode: 'stash'; incoming?: CaughtFish } | { mode: 'shop' };
+export type InventorySceneData = { mode: 'stash'; incoming?: CaughtFish } | { mode: 'bag' } | { mode: 'shop'; frame: () => Rect };
 
 type Selection = { kind: 'item'; uid: number } | { kind: 'incoming' } | null;
 
@@ -35,6 +40,8 @@ interface DragState {
  */
 export class InventoryScene extends Phaser.Scene {
   private mode: InventorySceneData['mode'] = 'stash';
+  /** Область внутри окна здания (режим shop); null — сцена на весь экран. */
+  private frame: (() => Rect) | null = null;
   private incoming: CaughtFish | null = null;
   private incomingRot: Rotation = 0;
   private sel: Selection = null;
@@ -59,6 +66,7 @@ export class InventoryScene extends Phaser.Scene {
   create(data: InventorySceneData): void {
     const inv = services.inventory;
     this.mode = data.mode;
+    this.frame = data.mode === 'shop' ? data.frame : null;
     this.incoming = null;
     this.incomingRot = 0;
     this.sel = null;
@@ -73,6 +81,7 @@ export class InventoryScene extends Phaser.Scene {
       const name = speciesById(data.incoming.speciesId)?.name ?? '';
       const placed = inv.add(data.incoming);
       if (placed) {
+        services.trip?.recordKept(placed.price);
         this.sel = { kind: 'item', uid: placed.uid };
         this.pulseUid = placed.uid;
         this.message = `«${name}» в сумке. Перетаскивай рыб, чтобы переложить; R — повернуть.`;
@@ -83,6 +92,8 @@ export class InventoryScene extends Phaser.Scene {
       }
     } else if (data.mode === 'shop') {
       this.message = 'Выбери рыбу и продай её — или продай весь улов сразу.';
+    } else if (data.mode === 'bag') {
+      this.message = 'Перетаскивай рыб, чтобы переложить; R — повернуть. Продать улов можно в Рыбной лавке.';
     } else {
       this.message = 'Перетаскивай рыб, чтобы переложить; R — повернуть.';
     }
@@ -94,6 +105,7 @@ export class InventoryScene extends Phaser.Scene {
     this.input.on('dragend', (p: Phaser.Input.Pointer, obj: Phaser.GameObjects.GameObject) => this.onDragEnd(p, obj));
     this.input.keyboard?.on('keydown-R', () => this.rotate());
     this.input.keyboard?.on('keydown-ENTER', () => this.leave());
+    this.input.keyboard?.on('keydown-ESC', () => { if (this.mode === 'bag') this.leave(); });
 
     const off = inv.onChange(() => { this.dirty = true; });
     const onResize = () => { this.dirty = true; };
@@ -118,23 +130,33 @@ export class InventoryScene extends Phaser.Scene {
     const m = Math.round(Math.max(8, Math.min(W, H) * 0.02));
     const add = <T extends Phaser.GameObjects.GameObject>(o: T): T => { this.dyn.push(o); return o; };
 
-    // перехват кликов; клик мимо рыбы снимает выбор
-    add(this.add.rectangle(0, 0, W, H, 0x02080e, 0.72).setOrigin(0).setInteractive()).on('pointerdown', () => { if (this.sel) this.select(null); });
-    const px = m, py = m, pw = W - 2 * m, ph = H - 2 * m;
-    const bg = add(this.add.graphics());
-    bg.fillStyle(THEME.panel, 0.97).fillRoundedRect(px, py, pw, ph, 20);
-    bg.lineStyle(2, this.mode === 'shop' ? 0xffd36b : THEME.panelBorder, 0.8).strokeRoundedRect(px, py, pw, ph, 20);
+    const embedded = this.frame !== null;
+    let px: number, py: number, pw: number, ph: number;
+    if (this.frame) {
+      // вставка в окно здания: окно и шапку рисует BuildingScene; клик мимо рыбы снимает выбор
+      ({ x: px, y: py, width: pw, height: ph } = this.frame());
+      add(this.add.rectangle(px, py, pw, ph, 0, 0).setOrigin(0).setInteractive()).on('pointerdown', () => { if (this.sel) this.select(null); });
+    } else {
+      // перехват кликов; клик мимо рыбы снимает выбор
+      add(this.add.rectangle(0, 0, W, H, 0x02080e, 0.72).setOrigin(0).setInteractive()).on('pointerdown', () => { if (this.sel) this.select(null); });
+      px = m; py = m; pw = W - 2 * m; ph = H - 2 * m;
+      const bg = add(this.add.graphics());
+      bg.fillStyle(THEME.panel, 0.97).fillRoundedRect(px, py, pw, ph, 20);
+      bg.lineStyle(2, THEME.panelBorder, 0.8).strokeRoundedRect(px, py, pw, ph, 20);
+    }
 
     // шапка
-    const title = this.mode === 'shop' ? 'Лавка на берегу' : 'Сумка с уловом';
-    add(this.add.text(px + 20, py + 14, title, textStyle(portrait ? 24 : 28, THEME.text, { fontStyle: 'bold' })));
-    add(this.add.text(px + pw - 20, py + 18, `${services.gold} зол.`, textStyle(22, '#ffd36b', { fontStyle: 'bold' })).setOrigin(1, 0));
-    const msg = add(this.add.text(px + 20, py + (portrait ? 48 : 54), this.message, textStyle(16, THEME.textDim, { wordWrap: { width: pw - 40 } })));
+    const inset = embedded ? 0 : 20;
+    if (!embedded) add(this.add.text(px + 20, py + 14, 'Сумка с уловом', textStyle(portrait ? 24 : 28, THEME.text, { fontStyle: 'bold' })));
+    add(this.add.text(px + pw - inset, py + (embedded ? 0 : 18), `${services.gold} зол.`, textStyle(22, '#ffd36b', { fontStyle: 'bold' })).setOrigin(1, 0));
+    const msgY = embedded ? py + 2 : py + (portrait ? 48 : 54);
+    const msg = add(this.add.text(px + inset, msgY, this.message, textStyle(16, THEME.textDim, { wordWrap: { width: pw - 2 * inset - (embedded ? 130 : 0) } })));
     const headerH = msg.y + msg.height + 12 - py;
 
     // тело: сетка + боковая панель (в портрете — снизу)
-    const footerH = 74;
-    const body = { x: px + 16, y: py + headerH, width: pw - 32, height: ph - headerH - footerH };
+    const footerH = this.mode === 'shop' && !inv.items.length ? 0 : 74;
+    const bodyInset = embedded ? 0 : 16;
+    const body = { x: px + bodyInset, y: py + headerH, width: pw - 2 * bodyInset, height: ph - headerH - footerH };
     let gridArea: { x: number; y: number; width: number; height: number };
     if (portrait) {
       const sideH = Math.round(Math.max(200, body.height * 0.4));
@@ -186,10 +208,14 @@ export class InventoryScene extends Phaser.Scene {
     const fy = py + ph - footerH / 2 - 4;
     const cx = px + pw / 2;
     if (this.mode === 'shop') {
-      if (inv.items.length) add(new Button(this, cx - 140, fy, `Продать всё · ${inv.totalValue} зол.`, () => this.sellAll(), { width: 260, color: 0xffd36b }));
-      add(new Button(this, inv.items.length ? cx + 140 : cx, fy, 'На рыбалку [Enter]', () => this.leave(), { width: 240, color: 0x9dff9d }));
+      if (inv.items.length) add(new Button(this, cx, fy, `Продать всё · ${inv.totalValue} зол.`, () => this.sellAll(), { width: 280, color: 0xffd36b }));
+    } else if (this.mode === 'bag') {
+      add(new Button(this, cx, fy, 'Закрыть [Esc]', () => this.leave(), { width: 240, color: 0x8fb3c9 }));
     } else {
-      add(new Button(this, cx, fy, this.incoming ? 'Отпустить и дальше [Enter]' : 'Дальше [Enter]', () => this.leave(), { width: 300, color: this.incoming ? 0x8fb3c9 : 0x9dff9d }));
+      // время вылазки вышло — «Дальше» ведёт к итогам, а не к новому забросу
+      const next = tripTimeUp() ? 'итоги' : 'дальше';
+      const label = this.incoming ? `Отпустить и ${next} [Enter]` : tripTimeUp() ? 'Итоги вылазки [Enter]' : 'Дальше [Enter]';
+      add(new Button(this, cx, fy, label, () => this.leave(), { width: 300, color: this.incoming ? 0x8fb3c9 : 0x9dff9d }));
     }
     this.buildSide();
   }
@@ -275,6 +301,7 @@ export class InventoryScene extends Phaser.Scene {
   }
 
   private stored(it: InventoryItem): void {
+    services.trip?.recordKept(it.price);
     const name = speciesById(it.speciesId)?.name ?? '';
     this.incoming = null;
     this.sel = { kind: 'item', uid: it.uid };
@@ -323,7 +350,9 @@ export class InventoryScene extends Phaser.Scene {
 
   private leave(): void {
     if (this.drag) return;
-    this.scene.start('Cast');
+    if (this.mode === 'stash') continueTrip(this);
+    else if (this.mode === 'bag') this.scene.stop();
+    // shop: выход — крестик окна Рыбной лавки
   }
 
   private toast(text: string, color: number): void {

@@ -4,8 +4,10 @@ import { CAST_SIGILS, FIGHT_SIGILS } from '@core/content/sigils';
 import type { Fight } from '@core/fishing/fight';
 import { DEFAULT_RECOGNIZER_CONFIG, SigilRecognizer, type RecognitionResult, type RecognizerConfig } from '@core/gesture/recognizer';
 import type { Point } from '@core/gesture/types';
+import { Trip } from '@core/hub/trip';
 import { Inventory, type InventoryState } from '@core/inventory/inventory';
 import { AttemptLog, LocalStorageStorage, type AttemptRecord } from '@core/log/attemptLog';
+import { newCharacter, type CharacterState } from '@core/progress/character';
 
 type Listener<T> = (v: T) => void;
 
@@ -36,6 +38,10 @@ export class Services {
   labelSigil: string | null = null;
   /** Текущее вываживание (для отладочной панели). */
   currentFight: Fight | null = null;
+  /** Текущая вылазка (docs/hub.md); null — игрок в хабе. Не сохраняется: перезагрузка возвращает в хаб. */
+  trip: Trip | null = null;
+  /** Уровень и экспа — пока заглушка для HUD хаба (src/core/progress/character.ts). */
+  readonly character: CharacterState = newCharacter();
   private goldValue: number;
 
   constructor() {
@@ -71,6 +77,12 @@ export class Services {
     const record = this.log.add(context, expected ?? (context === 'fight' ? this.labelSigil : null), stroke, result, extra);
     this.onAttempt.emit({ record, result });
     return result;
+  }
+
+  /** Начать вылазку в локацию (длительность — BALANCE.trip). */
+  startTrip(locationId: string): Trip {
+    this.trip = new Trip(locationId, BALANCE.trip.durationSec * 1000);
+    return this.trip;
   }
 
   get gold(): number { return this.goldValue; }

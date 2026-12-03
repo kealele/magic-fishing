@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { BALANCE } from '@core/content/balance';
 import { LAKE_FISH } from '@core/content/fish';
+import { locationById } from '@core/content/locations';
 import { CAST_SIGILS, type CastSigilDef } from '@core/content/sigils';
 import { CastAttempt, castBonusTimeSec, castGrade, castSpeedFactor, rollFish, type CastOutcome } from '@core/fishing/cast';
 import { contourAccuracy } from '@core/gesture/contour';
@@ -12,7 +13,7 @@ import { burst, floatText } from '../view/fx';
 import { strokePolyline } from '../view/draw';
 import { drawSigilIcon, fitPath } from '../view/sigilIcon';
 import { DrawingScene } from './DrawingScene';
-import type { InventorySceneData } from './InventoryScene';
+import { endTrip, tripTimeUp } from '../flow';
 import { Button } from '../ui/Button';
 
 export interface FightSceneData {
@@ -21,8 +22,11 @@ export interface FightSceneData {
   timeLimitSec: number;
 }
 
-/** ready — фигура показана, таймер стоит; drawing — игрок начал рисовать, таймер идёт; casting — заброс засчитан. */
-type State = 'ready' | 'drawing' | 'casting';
+/**
+ * ready — фигура показана, таймер стоит; drawing — игрок начал рисовать, таймер идёт; casting — заброс засчитан;
+ * leaving — вылазка кончилась (время вышло / «В хаб»), идём к итогам.
+ */
+type State = 'ready' | 'drawing' | 'casting' | 'leaving';
 
 /** Где кончик удочки (маг стоит на берегу слева). */
 export const rodTip = (l: Layout): Point => ({ x: l.draw.x + 16, y: l.waterY - Math.min(90, l.draw.height * 0.12) });
@@ -49,8 +53,8 @@ export class CastScene extends DrawingScene {
   private hud!: Phaser.GameObjects.Text;
   private gold!: Phaser.GameObjects.Text;
   private line!: Phaser.GameObjects.Graphics;
-  /** «На берег» — в лавку; только пока заброс не начат. */
-  private shoreBtn!: Button;
+  /** «В хаб» — закончить вылазку раньше (без штрафа); только пока заброс не начат. */
+  private hubBtn!: Button;
 
   constructor() {
     super('Cast');
@@ -70,7 +74,7 @@ export class CastScene extends DrawingScene {
     this.watch = this.add.text(0, 0, '', textStyle(34, THEME.text, { fontStyle: 'bold' })).setOrigin(0.5, 0);
     this.hud = this.add.text(0, 0, 'Повтори фигуру точно и быстро — рисуй в любом месте зоны. Таймер пойдёт с первого касания', textStyle(20, THEME.text));
     this.gold = this.add.text(0, 0, '', textStyle(22, '#ffd36b', { fontStyle: 'bold' })).setOrigin(1, 0);
-    this.shoreBtn = new Button(this, 0, 0, 'На берег [B]', () => this.toShore(), { width: 170, height: 44, color: 0xffd36b, key: 'B' });
+    this.hubBtn = new Button(this, 0, 0, 'В хаб [H]', () => this.toHub(), { width: 170, height: 44, color: 0xffd36b, key: 'H' });
     this.onLayout(this.layout);
     this.capture.setEnabled(false);
     this.watch.setText('0.0 с').setColor(THEME.textDim);
@@ -79,6 +83,8 @@ export class CastScene extends DrawingScene {
 
   override update(time: number, delta: number): void {
     super.update(time, delta);
+    // Время вылазки вышло до начала заброса — новую рыбу уже не ловим (начатый заброс доводится до конца).
+    if (this.state === 'ready' && tripTimeUp()) { this.state = 'leaving'; endTrip(this, 'timeout'); return; }
     if (this.state === 'drawing') {
       const ms = this.attempt.elapsedMs(performance.now());
       this.watch.setText(`${(ms / 1000).toFixed(1)} с`).setColor(css(castGrade(castSpeedFactor(ms, this.target.speed)).color));
@@ -109,13 +115,13 @@ export class CastScene extends DrawingScene {
     }
     const inv = services.inventory;
     if (l.portrait) {
-      // телефон: строка «голда · сумка | На берег», под ней подсказка во всю ширину
-      this.shoreBtn.setPosition(l.hud.x + l.hud.width - 6 - 85, l.hud.y + 6 + 22);
+      // телефон: строка «голда · сумка | В хаб», под ней подсказка во всю ширину
+      this.hubBtn.setPosition(l.hud.x + l.hud.width - 6 - 85, l.hud.y + 6 + 22);
       this.gold.setText(`${services.gold} зол.
 Сумка ${inv.usedCells}/${inv.totalCells}`).setFontSize(17).setAlign('left').setOrigin(0, 0.5).setPosition(l.hud.x + 12, l.hud.y + 28);
       this.hud.setFontSize(14).setPosition(l.hud.x + 12, l.hud.y + 54).setWordWrapWidth(l.hud.width - 24);
     } else {
-      this.shoreBtn.setPosition(l.hud.x + l.hud.width - 12 - 85, l.hud.y + l.hud.height / 2);
+      this.hubBtn.setPosition(l.hud.x + l.hud.width - 12 - 85, l.hud.y + l.hud.height / 2);
       this.gold.setText(`${services.gold} зол.
 Сумка ${inv.usedCells}/${inv.totalCells}`).setFontSize(22).setAlign('right').setOrigin(1, 0).setPosition(l.hud.x + l.hud.width - 12 - 170 - 14, l.hud.y + 10);
       this.hud.setFontSize(20).setPosition(l.hud.x + 12, l.hud.y + 12).setWordWrapWidth(l.hud.width - 330);
@@ -146,17 +152,17 @@ export class CastScene extends DrawingScene {
 
   /** Таймер заброса стартует с первого касания (время pointer-события, а не кадра). */
   protected override onStrokeStart(p: Point): void {
-    if (this.state === 'casting') return;
+    if (this.state === 'casting' || this.state === 'leaving') return;
     this.attempt.beginStroke(p.t ?? performance.now());
     this.state = 'drawing';
-    this.shoreBtn.setVisible(false);
+    this.hubBtn.setVisible(false);
   }
 
-  /** Лавка на берегу (docs/inventory.md): продажа улова. Пока локация одна — кнопка на экране заброса. */
-  private toShore(): void {
+  /** Вернуться в хаб раньше времени (docs/hub.md): без штрафа, улов в сумке остаётся. */
+  private toHub(): void {
     if (this.state !== 'ready') return;
-    const data: InventorySceneData = { mode: 'shop' };
-    this.scene.start('Inventory', data);
+    this.state = 'leaving';
+    endTrip(this, 'manual');
   }
 
   protected onStroke(points: Point[]): void {
@@ -192,6 +198,7 @@ export class CastScene extends DrawingScene {
     this.capture.setEnabled(false);
     this.tweens.killTweensOf(this.ghost);
     this.tweens.add({ targets: this.ghost, alpha: 0, duration: 200 });
+    services.trip?.recordCast();
     const q = cast.result;
     const grade = castGrade(q);
     const c = this.strokes.snap(drawn, snapped, THEME.accent);
@@ -213,7 +220,8 @@ export class CastScene extends DrawingScene {
     const bonusText = bonus > 0 ? `+${bonus.toFixed(1)} с на вываживание` : 'Без бонуса к вываживанию';
     floatText(this, c.x, c.y + 10, bonusText, css(THEME.accent), 20, 50);
     this.throwBobber(q, () => {
-      const fish = rollFish(LAKE_FISH, cast.fishQuality, Math.random);
+      const pool = locationById(services.trip?.locationId ?? '')?.fish ?? LAKE_FISH;
+      const fish = rollFish(pool, cast.fishQuality, Math.random);
       const data: FightSceneData = { fish, cast, timeLimitSec: BALANCE.fight.baseTimeSec + bonus };
       this.scene.start('Fight', data);
     });

@@ -8,6 +8,7 @@ import { Button } from '../ui/Button';
 import { drawFish } from '../view/FishView';
 import type { ResultSceneData } from './FightScene';
 import type { InventorySceneData } from './InventoryScene';
+import { continueTrip, tripTimeUp } from '../flow';
 
 /**
  * Экран улова (GAME_CONCEPT, п. 3.4 и п. 7): название, изображение, размер, цена,
@@ -22,6 +23,7 @@ export class ResultScene extends Phaser.Scene {
   create(data: ResultSceneData): void {
     const f = data.fight;
     const caught = f.phase === 'caught';
+    services.trip?.recordFight(caught);
     const W = this.scale.width, H = this.scale.height;
     const pw = Math.min(520, W - 32), ph = Math.min(caught ? 560 : 300, H - 32);
     const x = (W - pw) / 2, y = (H - ph) / 2;
@@ -37,7 +39,7 @@ export class ResultScene extends Phaser.Scene {
     if (!caught) {
       panel.add(this.add.text(cx, y + 36, 'Рыба сорвалась', textStyle(34, '#ff8a8a', { fontStyle: 'bold' })).setOrigin(0.5, 0));
       panel.add(this.add.text(cx, y + 92, `${f.fish.species.name} не ослаблена до конца вываживания.\nОглуши её заклинаниями быстрее — потом добирай множитель.`, textStyle(17, THEME.text, { align: 'center', wordWrap: { width: pw - 40 } })).setOrigin(0.5, 0));
-      panel.add(new Button(this, cx, y + ph - 56, 'Ещё заброс [Enter]', () => this.next(), { width: 240, key: 'ENTER' }));
+      panel.add(new Button(this, cx, y + ph - 56, tripTimeUp() ? 'Итоги вылазки [Enter]' : 'Ещё заброс [Enter]', () => this.next(), { width: 240, key: 'ENTER' }));
     } else {
       const sp = f.fish.species;
       panel.add(this.add.text(cx, y + 22, 'Улов!', textStyle(32, '#9dff9d', { fontStyle: 'bold' })).setOrigin(0.5, 0));
@@ -80,7 +82,7 @@ export class ResultScene extends Phaser.Scene {
 
   private next(): void {
     this.scene.stop('Fight');
-    this.scene.start('Cast');
+    continueTrip(this);
   }
 }
 
