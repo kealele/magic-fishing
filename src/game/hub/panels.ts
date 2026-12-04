@@ -15,6 +15,8 @@ export interface PanelContext {
   areaNow: () => Rect;
   /** Добавить объект: он удалится при перерисовке вкладки и закрытии окна. */
   add<T extends Phaser.GameObjects.GameObject>(o: T): T;
+  /** Перерисовать вкладку (например, после покупки). */
+  refresh(): void;
 }
 
 export interface BuildingTab {

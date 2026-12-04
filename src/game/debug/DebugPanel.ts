@@ -78,7 +78,11 @@ export class DebugPanel {
       <h3>Вываживание</h3>
       <div class="row"><button id="dbg-time">+10 с</button></div>
       <h3>Вылазка</h3>
-      <div class="row"><button id="dbg-trip">−60 с</button><button id="dbg-trip-end">Время вышло</button></div>`;
+      <div class="row"><button id="dbg-trip">−60 с</button><button id="dbg-trip-end">Время вышло</button></div>
+      <h3>Локации</h3>
+      <div class="row"><button id="dbg-gold">+1000 зол.</button><button id="dbg-lvl-up">Ур. +1</button><button id="dbg-lvl-down">Ур. −1</button></div>
+      <div class="row"><button id="dbg-loc-reset">Закрыть локации, забыть уловы</button></div>
+      <div class="dim">Уровень не сохраняется. Пристань перерисуется при следующем открытии.</div>`;
     document.body.append(this.root);
 
     const sl = this.root.querySelector<HTMLDivElement>('#dbg-sliders')!;
@@ -109,6 +113,10 @@ export class DebugPanel {
     this.root.querySelector<HTMLButtonElement>('#dbg-time')!.onclick = () => this.s.currentFight?.addTime(10);
     this.root.querySelector<HTMLButtonElement>('#dbg-trip')!.onclick = () => this.s.trip?.advance(60_000);
     this.root.querySelector<HTMLButtonElement>('#dbg-trip-end')!.onclick = () => this.s.trip?.advance(this.s.trip.remainingMs);
+    this.root.querySelector<HTMLButtonElement>('#dbg-gold')!.onclick = () => this.s.addGold(1000);
+    this.root.querySelector<HTMLButtonElement>('#dbg-lvl-up')!.onclick = () => { this.s.character.level++; };
+    this.root.querySelector<HTMLButtonElement>('#dbg-lvl-down')!.onclick = () => { this.s.character.level = Math.max(1, this.s.character.level - 1); };
+    this.root.querySelector<HTMLButtonElement>('#dbg-loc-reset')!.onclick = () => this.s.resetLocations();
 
     window.addEventListener('keydown', (e) => { if (e.key === '`' || e.key === 'ё') this.toggle(); });
     s.onConfig.on(() => this.renderConfig());

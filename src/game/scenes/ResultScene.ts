@@ -3,9 +3,11 @@ import { RARITY_LABEL } from '@core/content/fish';
 import { SPELLS } from '@core/content/spells';
 import type { CaughtFish } from '@core/inventory/inventory';
 import { services } from '../services';
-import { THEME, textStyle } from '../theme';
+import { THEME, css, textStyle } from '../theme';
 import { Button } from '../ui/Button';
 import { drawFish } from '../view/FishView';
+import { RARITY_COLOR } from '../view/FishTile';
+import { burst } from '../view/fx';
 import type { ResultSceneData } from './FightScene';
 import type { InventorySceneData } from './InventoryScene';
 import { continueTrip, tripTimeUp } from '../flow';
@@ -24,6 +26,9 @@ export class ResultScene extends Phaser.Scene {
     const f = data.fight;
     const caught = f.phase === 'caught';
     services.trip?.recordFight(caught);
+    // вид пойман (забрали или отпустят — неважно): секретная рыба теперь видна на Пристани (docs/locations.md)
+    const firstCatch = caught && services.locations.markCaught(f.fish.species.id);
+    const secret = caught && f.fish.species.rarity === 'secret';
     const W = this.scale.width, H = this.scale.height;
     const pw = Math.min(520, W - 32), ph = Math.min(caught ? 560 : 300, H - 32);
     const x = (W - pw) / 2, y = (H - ph) / 2;
@@ -32,7 +37,7 @@ export class ResultScene extends Phaser.Scene {
     this.add.rectangle(0, 0, W, H, 0x02080e, 0.6).setOrigin(0).setInteractive(); // перехват кликов
     const g = this.add.graphics();
     g.fillStyle(THEME.panel, 0.97).fillRoundedRect(x, y, pw, ph, 20);
-    g.lineStyle(2, caught ? 0x9dff9d : THEME.fail, 0.8).strokeRoundedRect(x, y, pw, ph, 20);
+    g.lineStyle(secret ? 3 : 2, secret ? RARITY_COLOR.secret : caught ? 0x9dff9d : THEME.fail, 0.8).strokeRoundedRect(x, y, pw, ph, 20);
 
     const panel = this.add.container(0, 0);
     panel.add(g);
@@ -42,12 +47,23 @@ export class ResultScene extends Phaser.Scene {
       panel.add(new Button(this, cx, y + ph - 56, tripTimeUp() ? 'Итоги вылазки [Enter]' : 'Ещё заброс [Enter]', () => this.next(), { width: 240, key: 'ENTER' }));
     } else {
       const sp = f.fish.species;
-      panel.add(this.add.text(cx, y + 22, 'Улов!', textStyle(32, '#9dff9d', { fontStyle: 'bold' })).setOrigin(0.5, 0));
+      const pink = css(RARITY_COLOR.secret);
+      panel.add(this.add.text(cx, y + 22, secret ? 'Секретная рыба!' : 'Улов!', textStyle(32, secret ? pink : '#9dff9d', { fontStyle: 'bold' })).setOrigin(0.5, 0));
+      if (secret && firstCatch) {
+        panel.add(this.add.text(cx, y + 60, 'Теперь она видна на Пристани', textStyle(15, '#ffd36b')).setOrigin(0.5, 0));
+      }
       const fishG = this.add.graphics().setPosition(cx, y + 130);
       drawFish(fishG, sp, Math.min(pw * 0.55, 240));
       panel.add(fishG);
+      if (secret) {
+        // золотая вспышка (каждый раз) — секретная рыба очень редкая
+        this.time.delayedCall(250, () => {
+          burst(this, cx, y + 130, 0xffd36b, 40, 320);
+          burst(this, cx, y + 130, RARITY_COLOR.secret, 24, 220);
+        });
+      }
       panel.add(this.add.text(cx, y + 200, sp.name, textStyle(26, THEME.text, { fontStyle: 'bold' })).setOrigin(0.5, 0));
-      panel.add(this.add.text(cx, y + 234, `${RARITY_LABEL[sp.rarity]} · ${f.fish.size} см`, textStyle(17, THEME.textDim)).setOrigin(0.5, 0));
+      panel.add(this.add.text(cx, y + 234, `${RARITY_LABEL[sp.rarity]} · ${f.fish.size} см`, textStyle(17, secret ? pink : THEME.textDim)).setOrigin(0.5, 0));
 
       // разбор множителя
       const lines: string[] = [];

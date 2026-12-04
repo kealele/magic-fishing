@@ -8,6 +8,8 @@ import { Trip } from '@core/hub/trip';
 import { Inventory, type InventoryState } from '@core/inventory/inventory';
 import { AttemptLog, LocalStorageStorage, type AttemptRecord } from '@core/log/attemptLog';
 import { newCharacter, type CharacterState } from '@core/progress/character';
+import { LocationProgress, type LocationProgressState } from '@core/progress/locations';
+import type { LocationDef } from '@core/content/locations';
 
 type Listener<T> = (v: T) => void;
 
@@ -20,6 +22,7 @@ class Signal<T> {
 const CONFIG_KEY = 'magic-fishing.recognizer.v1';
 const GOLD_KEY = 'magic-fishing.gold.v1';
 const INVENTORY_KEY = 'magic-fishing.inventory.v1';
+const LOCATIONS_KEY = 'magic-fishing.locations.v1';
 
 /**
  * Общие сервисы игры: распознаватели, лог попыток, настройки, голда, инвентарь (сохраняются в браузере).
@@ -42,6 +45,8 @@ export class Services {
   trip: Trip | null = null;
   /** Уровень и экспа — пока заглушка для HUD хаба (src/core/progress/character.ts). */
   readonly character: CharacterState = newCharacter();
+  /** Открытые локации и пойманные виды (docs/locations.md), сохраняются. */
+  readonly locations = new LocationProgress(loadJSON<LocationProgressState>(LOCATIONS_KEY));
   private goldValue: number;
 
   constructor() {
@@ -52,6 +57,7 @@ export class Services {
     this.goldValue = Number(localStorage.getItem(GOLD_KEY) ?? 0) || 0;
     this.inventory.load(loadJSON<InventoryState>(INVENTORY_KEY));
     this.inventory.onChange(() => localStorage.setItem(INVENTORY_KEY, JSON.stringify(this.inventory.toJSON())));
+    this.locations.onChange(() => localStorage.setItem(LOCATIONS_KEY, JSON.stringify(this.locations.toJSON())));
   }
 
   get config(): Readonly<RecognizerConfig> {
@@ -86,6 +92,25 @@ export class Services {
   }
 
   get gold(): number { return this.goldValue; }
+
+  /** Состояние локации для текущего уровня и голды. */
+  locationStatus(loc: LocationDef) {
+    return this.locations.status(loc, this.character.level, this.gold);
+  }
+
+  /** Купить локацию (разово). false — нельзя (уровень, голда или уже открыта). */
+  buyLocation(loc: LocationDef): boolean {
+    const cost = this.locations.unlock(loc, this.character.level, this.gold);
+    if (cost <= 0) return false;
+    this.addGold(-cost);
+    return true;
+  }
+
+  /** Отладка: закрыть купленные локации и забыть пойманные виды. */
+  resetLocations(): void {
+    this.locations.load(null);
+    localStorage.removeItem(LOCATIONS_KEY);
+  }
 
   addGold(v: number): void {
     this.goldValue += v;

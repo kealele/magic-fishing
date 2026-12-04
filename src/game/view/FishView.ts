@@ -2,16 +2,29 @@ import * as Phaser from 'phaser';
 import type { FishSpecies } from '@core/content/fish';
 import type { Rect } from '@core/gesture/types';
 
+/** Цвет силуэта ещё не пойманной секретной рыбы. */
+const SILHOUETTE = 0x020509;
+
 /**
  * Процедурный рисунок рыбы, смотрит вправо, центр тела в (0,0), длина len. Позже заменяется спрайтом.
- * Габарит без свечения: от −0.62·len (хвост) до +0.45·len, по высоте ≈ ±0.36·len у самой высокой (сом).
+ * Форма — `species.look` (высота тела, усы, рог). Габарит без свечения: от −0.62·len (хвост) до +0.45·len
+ * (рог нарвала — до +0.8·len), по высоте ≈ ±0.36·len у самой высокой.
+ * `silhouette` — чёрный контур без деталей: секретная рыба, которую ещё не ловили (docs/locations.md).
  */
-export function drawFish(g: Phaser.GameObjects.Graphics, species: FishSpecies, len: number, opts: { glow?: boolean } = {}): void {
-  const { body, fin, glow } = species.colors;
-  const h = len * (species.id === 'witchpike' ? 0.26 : species.id === 'mooncat' ? 0.42 : 0.36);
+export function drawFish(g: Phaser.GameObjects.Graphics, species: FishSpecies, len: number, opts: { glow?: boolean; silhouette?: boolean } = {}): void {
+  const sil = opts.silhouette === true;
+  const body = sil ? SILHOUETTE : species.colors.body;
+  const fin = sil ? SILHOUETTE : species.colors.fin;
+  const glow = species.colors.glow;
+  const look = species.look ?? {};
+  const h = len * (look.bodyH ?? 0.36);
   g.clear();
   // свечение
-  if (opts.glow !== false) g.fillStyle(glow, 0.12).fillEllipse(0, 0, len * 1.25, h * 1.8);
+  if (opts.glow !== false && !sil) g.fillStyle(glow, 0.12).fillEllipse(0, 0, len * 1.25, h * 1.8);
+  // рог (нарвал)
+  if (look.horn) {
+    g.fillStyle(sil ? SILHOUETTE : 0xf4fbff, 1).fillTriangle(len * 0.4, -h * 0.12, len * 0.4, h * 0.02, len * 0.8, -h * 0.1);
+  }
   // хвост
   g.fillStyle(fin, 1).fillTriangle(-len * 0.38, 0, -len * 0.62, -h * 0.55, -len * 0.62, h * 0.55);
   // спинной и брюшной плавники
@@ -19,6 +32,13 @@ export function drawFish(g: Phaser.GameObjects.Graphics, species: FishSpecies, l
   g.fillTriangle(-len * 0.05, h * 0.4, len * 0.1, h * 0.42, -len * 0.12, h * 0.72);
   // тело
   g.fillStyle(body, 1).fillEllipse(0, 0, len * 0.9, h);
+  // усы
+  if (look.whiskers) {
+    g.lineStyle(2, fin, 0.9);
+    g.lineBetween(len * 0.42, h * 0.05, len * 0.62, h * 0.35);
+    g.lineBetween(len * 0.42, h * 0.08, len * 0.55, h * 0.45);
+  }
+  if (sil) return;
   g.fillStyle(0xffffff, 0.12).fillEllipse(len * 0.05, -h * 0.18, len * 0.6, h * 0.3);
   // руны на боку
   g.lineStyle(Math.max(1.5, len * 0.012), glow, 0.8);
@@ -30,12 +50,6 @@ export function drawFish(g: Phaser.GameObjects.Graphics, species: FishSpecies, l
   // глаз
   g.fillStyle(0xffffff, 1).fillCircle(len * 0.3, -h * 0.1, Math.max(2.5, len * 0.035));
   g.fillStyle(0x06121c, 1).fillCircle(len * 0.31, -h * 0.1, Math.max(1.5, len * 0.018));
-  // усы сома
-  if (species.id === 'mooncat') {
-    g.lineStyle(2, fin, 0.9);
-    g.lineBetween(len * 0.42, h * 0.05, len * 0.62, h * 0.35);
-    g.lineBetween(len * 0.42, h * 0.08, len * 0.55, h * 0.45);
-  }
 }
 
 /**
@@ -54,7 +68,7 @@ export class FishView {
 
   constructor(private readonly scene: Phaser.Scene, species: FishSpecies, sizeT: number, area: Rect) {
     this.area = area;
-    this.length = Phaser.Math.Clamp(Math.min(area.width, area.height) * (0.22 + 0.16 * sizeT) * (species.rarity === 'legendary' ? 1.25 : 1), 70, 260);
+    this.length = Phaser.Math.Clamp(Math.min(area.width, area.height) * (0.22 + 0.16 * sizeT) * (species.rarity === 'legendary' || species.rarity === 'secret' ? 1.25 : 1), 70, 260);
     this.gfx = scene.add.graphics();
     drawFish(this.gfx, species, this.length);
     this.flash = scene.add.graphics().setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);

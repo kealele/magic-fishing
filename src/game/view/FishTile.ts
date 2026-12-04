@@ -4,7 +4,7 @@ import { rotateCells, shapeBounds, parseShape, type Rotation } from '@core/inven
 import { textStyle } from '../theme';
 import { drawFish } from './FishView';
 
-export const RARITY_COLOR: Record<Rarity, number> = { common: 0x8fb3c9, uncommon: 0x7fd88a, rare: 0xb98cff, legendary: 0xffd36b };
+export const RARITY_COLOR: Record<Rarity, number> = { common: 0x8fb3c9, uncommon: 0x7fd88a, rare: 0xb98cff, legendary: 0xffd36b, secret: 0xff7ad9 };
 
 /**
  * Рыба в сетке инвентаря: клетки фигуры с подложкой цвета редкости, рисунок рыбы, цена.

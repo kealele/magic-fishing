@@ -97,6 +97,7 @@ export class BuildingScene extends Phaser.Scene {
       area: areaNow(),
       areaNow,
       add: (o) => { this.content.push(o); return o; },
+      refresh: () => this.renderTab(),
     };
     this.tabs[this.tab]?.render(ctx);
   }

@@ -4,7 +4,7 @@ import type { Fight } from '@core/fishing/fight';
 import type { Rect } from '@core/gesture/types';
 import { THEME, textStyle } from '../theme';
 
-const RARITY_COLOR = { common: '#cfe3ee', uncommon: '#9dff9d', rare: '#c89bff', legendary: '#ffd36b' } as const;
+const RARITY_COLOR = { common: '#cfe3ee', uncommon: '#9dff9d', rare: '#c89bff', legendary: '#ffd36b', secret: '#ff9be6' } as const;
 
 /** Верхняя полоса: рыба и её HP слева, таймер по центру, множитель справа. */
 export class FightHud {
